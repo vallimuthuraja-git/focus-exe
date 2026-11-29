@@ -451,7 +451,10 @@ export function createDeadlinePicker(onChange: (value: number) => void): Deadlin
     if (nextTarget) {
       nextTarget.focus();
     } else {
-      grid.querySelector<HTMLButtonElement>('.calendar-day:not(:disabled)')?.focus();
+      // Every day in the new month is disabled (e.g. a fully past month).
+      // Focus must stay inside the row or the row-level Escape handler never
+      // sees the key and keyboard users are trapped in the open popover.
+      trigger.focus();
     }
   });
 

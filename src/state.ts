@@ -81,7 +81,12 @@ export function sanitize(raw: Partial<AppState> | null | undefined): AppState {
 
 function finiteOrDeadline(value: unknown): number {
   const parsed = typeof value === 'number' ? value : Number.NaN;
-  return Number.isFinite(parsed) ? parsed : DEADLINE.getTime();
+  // Date only accepts times within ±8.64e15 ms. A finite value outside that
+  // range makes Intl.DateTimeFormat.format(new Date(ms)) throw, which aborts
+  // mount before the widget host exists. Fall back to the built-in deadline.
+  return Number.isFinite(parsed) && Math.abs(parsed) <= 8.64e15
+    ? parsed
+    : DEADLINE.getTime();
 }
 
 export function durationMs(state: AppState): number {

@@ -145,11 +145,14 @@ const expandedCalendar = app.root().querySelector('.expanded-settings-panel .cal
 check('deadline calendar opens', expandedCalendar.classList.contains('open'));
 check('deadline trigger aria-expanded', expandedTrigger.getAttribute('aria-expanded') === 'true');
 
-const defaultDeadline = new Date(2026, 11, 31); // mirrors the built-in default deadline
-const pick = new Date(defaultDeadline.getFullYear(), defaultDeadline.getMonth(), 15, 0, 0, 0, 0);
-const pickKey = `${pick.getFullYear()}-${String(pick.getMonth() + 1).padStart(2, '0')}-${String(pick.getDate()).padStart(2, '0')}`;
-const pickDay = app.root().querySelector(`.expanded-settings-panel .calendar-day[data-date="${pickKey}"]`);
-check('deadline calendar renders the selected month', Boolean(pickDay));
+/* Picking a new date persists it and refreshes the label. Derive the pick
+   from the first enabled day actually rendered, so the suite never depends on
+   the wall clock (the old hard-coded Dec 15 broke once that day was past). */
+const pickDay = app.root().querySelector('.expanded-settings-panel .calendar-day:not(:disabled)');
+check('deadline calendar renders selectable days', Boolean(pickDay));
+const pickParts = pickDay.dataset.date.split('-').map(Number);
+const pick = new Date(pickParts[0], pickParts[1] - 1, pickParts[2], 0, 0, 0, 0);
+const pickKey = pickDay.dataset.date;
 pickDay.dispatchEvent(new app.window.MouseEvent('click', { bubbles: true, cancelable: true }));
 await wait(350);
 check('deadline change persisted', app.store.focusExeStateV1?.deadline === pick.getTime(), JSON.stringify(app.store.focusExeStateV1?.deadline));
@@ -165,15 +168,36 @@ app.root().querySelector('.expanded-settings-panel .calendar-popover')
 await wait(50);
 check('escape closes the deadline calendar', !app.root().querySelector('.expanded-settings-panel .calendar-popover').classList.contains('open'));
 
+/* Regression: PageUp into a month where every day is disabled used to drop
+   focus to <body>, so the row-level Escape handler stopped receiving keys. */
+expandedTrigger.dispatchEvent(new app.window.MouseEvent('click', { bubbles: true, cancelable: true }));
+await wait(50);
+app.root().querySelector('.expanded-settings-panel .calendar-day:not(:disabled)')?.focus();
+for (let i = 0; i < 14; i += 1) {
+  const focusedDay = app.root().querySelector('.expanded-settings-panel .calendar-day:not(:disabled)');
+  if (!focusedDay) break;
+  focusedDay.dispatchEvent(new app.window.KeyboardEvent('keydown', { key: 'PageUp', bubbles: true, cancelable: true }));
+  await wait(10);
+}
+check('calendar reaches a month with no enabled days', !app.root().querySelector('.expanded-settings-panel .calendar-day:not(:disabled)'));
+const keptFocus = app.root().querySelector('.expanded-settings-panel .deadline-trigger')?.matches(':focus');
+check('focus stays in calendar row when no days are enabled', keptFocus === true, String(keptFocus));
+const focusedNode = app.root().querySelector(':focus') ?? app.window.document.activeElement;
+focusedNode.dispatchEvent(new app.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+await wait(50);
+check('escape closes calendar after keyboard nav to past month', !app.root().querySelector('.expanded-settings-panel .calendar-popover').classList.contains('open'));
+
 expandedTrigger.dispatchEvent(new app.window.MouseEvent('click', { bubbles: true, cancelable: true }));
 await wait(50);
 const previousMonthButton = app.root().querySelector('.expanded-settings-panel .calendar-nav[aria-label="Previous month"]');
-previousMonthButton.dispatchEvent(new app.window.MouseEvent('click', { bubbles: true, cancelable: true }));
-await wait(50);
-const pastMonth = new Date(defaultDeadline.getFullYear(), defaultDeadline.getMonth() - 1, 1);
-const pastKey = `${pastMonth.getFullYear()}-${String(pastMonth.getMonth() + 1).padStart(2, '0')}-01`;
-const pastDay = app.root().querySelector(`.expanded-settings-panel .calendar-day[data-date="${pastKey}"]`);
-check('past deadline days are disabled', pastDay?.disabled === true, String(pastDay?.disabled));
+let pastDay = null;
+for (let i = 0; i < 12 && !pastDay; i += 1) {
+  pastDay = app.root().querySelector('.expanded-settings-panel .calendar-day[disabled]');
+  if (pastDay) break;
+  previousMonthButton.dispatchEvent(new app.window.MouseEvent('click', { bubbles: true, cancelable: true }));
+  await wait(20);
+}
+check('past deadline days are disabled', Boolean(pastDay), String(pastDay?.dataset.date ?? 'none'));
 app.root().dispatchEvent(new app.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
 
 check('mode label', app.text('.mode-label') === 'Focus session');
@@ -407,11 +431,12 @@ check('live expiry notifies once', live.sent.length === 1 && live.sent[0].type =
 
 /* 7. hostile storage cannot break the widget */
 const hostile = boot({
-  seed: { mode: 'hacked', running: 'yes', endAt: 'nope', remaining: -99_999_999, sessions: 1e12, brownNoise: 'x', metronome: null, minimized: 'true' }
+  seed: { mode: 'hacked', running: 'yes', endAt: 'nope', remaining: -99_999_999, sessions: 1e12, brownNoise: 'x', metronome: null, minimized: 'true', deadline: 1e20 }
 });
 hostile.window.eval(bundle);
 await wait(100);
 check('hostile mode rejected', hostile.text('.mode-label') === 'Focus session', hostile.text('.mode-label'));
+check('hostile deadline clamped to a valid Date', hostile.text('.deadline-label') === 'December 31 deadline', hostile.text('.deadline-label'));
 check('hostile numbers clamped', hostile.text('.session-count') === '9999 focus sessions', hostile.text('.session-count'));
 check('hostile booleans defaulted', hostile.root().querySelectorAll('.switch input:checked').length === 4);
 check('no crash on hostile state', hostile.errors.length === 0, hostile.errors.join(' | '));

@@ -4,7 +4,7 @@ A Manifest V3 browser extension: a Pomodoro focus timer with a deadline countdow
 and a 60 BPM neuro-metronome. The widget is in every tab and window of every browser on any
 site, synced through shared extension storage.
 
-> **v1.4.1** — released 2026-11-13. Full user-facing history: [CHANGELOG.md](CHANGELOG.md).
+> **v1.4.2** — released 2026-11-29. Full user-facing history: [CHANGELOG.md](CHANGELOG.md).
 > Developer rules (releases, changelog, context discipline): [AGENTS.md](AGENTS.md).
 > Design & workflow notes: [docs/local-development.md](docs/local-development.md).
 
